@@ -9,13 +9,18 @@ from tests.transceiver.attribute_parser.attribute_keys import (
 from tests.transceiver.common import scenario_ops
 from tests.transceiver.common.db_helpers import STATE_DB_UPDATE_TIME_FIELD
 from tests.transceiver.common.topology import (
-    get_cached_lport_to_first_subport_mapping,
+    _get_lport_to_first_subport_mapping,
     resolve_remote_peer,
 )
 from tests.transceiver.dom.advanced.helpers import (
+    active_lanes_from_group_mask,
     build_dom_deviation_checks,
     dom_rx_power_flag_candidates,
     dom_tx_los_hostlane_candidates,
+    max_system_wait,
+    parse_required_number,
+    parse_required_positive_int,
+    ports_for_primary,
     read_dom_interface_state_tables,
     validate_appl_port_down_time,
     validate_dom_baseline_flags,
@@ -27,15 +32,10 @@ from tests.transceiver.dom.advanced.helpers import (
     wait_for_dom_sensor_update,
 )
 from tests.transceiver.dom.dom_helpers import (
-    active_lanes_from_group_mask,
     build_dom_sensor_plan,
     dom_field_available,
     dom_field_in_operational_range,
     format_dom_port_failure,
-    max_system_wait,
-    parse_required_number,
-    parse_required_positive_int,
-    ports_for_primary,
     validate_dom_plan_fields,
 )
 
@@ -256,9 +256,9 @@ def _operation_context(
     """Return ``(context, errors)`` for one local primary port under test."""
     errors = []
     local_port_attributes, local_attr_error = port_attributes_for_dut(duthost.hostname)
-    if local_port_attributes is None:
-        return None, ["{} has no transceiver attribute context: {}".format(
-            duthost.hostname, local_attr_error or "attributes are unavailable"
+    if local_port_attributes is None or local_port_mapping is None:
+        return None, ["{} has no transceiver attribute/mapping context: {}".format(
+            duthost.hostname, local_attr_error or "mapping is unavailable"
         )]
 
     remote, error = resolve_remote_peer(
@@ -271,27 +271,20 @@ def _operation_context(
         return None, [error]
 
     remote_port_attributes, remote_attr_error = port_attributes_for_dut(remote.device)
-    if remote_port_attributes is None:
-        return None, ["{} peer DUT {} has no transceiver attributes: {}".format(
+    try:
+        remote_port_mapping = _get_lport_to_first_subport_mapping(remote.host)
+    except Exception as error:
+        return None, ["{} peer DUT {} has no logical-port mapping: {}".format(
             local_port,
             remote.device,
-            remote_attr_error or "attributes are unavailable",
+            error,
         )]
-    if remote.device == duthost.hostname:
-        remote_port_mapping = local_port_mapping
-    else:
-        try:
-            remote_port_mapping = get_cached_lport_to_first_subport_mapping(
-                remote.host,
-            )
-        except Exception as error:
-            return None, [
-                "{} peer DUT {} mapping failed: {}".format(
-                    local_port,
-                    remote.device,
-                    error,
-                )
-            ]
+    if remote_port_attributes is None or remote_port_mapping is None:
+        return None, ["{} peer DUT {} has no transceiver attribute/mapping context: {}".format(
+            local_port,
+            remote.device,
+            remote_attr_error or "mapping is unavailable",
+        )]
     if remote.primary_port not in remote_port_attributes:
         return None, [
             "{} peer port {}:{} is not present in that DUT's port_attributes_dict".format(
