@@ -1,6 +1,6 @@
 ---
 
-- conf-name: single-dut-mgmt67
+- conf-name: single-dut-mgmt68
   group-name: mgmt-only
   topo: m0
   vm_base: ""
